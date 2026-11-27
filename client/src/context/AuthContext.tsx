@@ -1,3 +1,4 @@
+import { API_URL } from "../lib/api";
 import {
   createContext,
   useContext,
@@ -7,7 +8,6 @@ import {
 } from "react";
 import type { User } from "../services/auth";
 
-const API_URL = "http://localhost:5000/api";
 
 type AuthContextType = {
   user: User | null;

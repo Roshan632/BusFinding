@@ -1,9 +1,9 @@
 import { useState } from "react";
+import { API_URL } from "../lib/api";
 import { Link } from "react-router-dom";
 import { Clock3, MapPin, Route as RouteIcon, Save, BusFront } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 
-const API_URL = "http://localhost:5000/api";
 
 export default function RoutePlanner() {
   const { token } = useAuth();

@@ -1,5 +1,6 @@
 
 import { useEffect, useState } from "react";
+import { API_URL } from "../lib/api";
 import { Link, useNavigate } from "react-router-dom";
 import {
   BusFront,
@@ -19,7 +20,6 @@ import {
 import { useAuth } from "../context/AuthContext";
 import { useToast } from "../components/ToastProvider";
 
-const API_URL = "http://localhost:5000/api";
 
 type DriverRequestStatus = {
   id: string;
@@ -47,6 +47,59 @@ type PassengerRouteResult = {
   speed_kmh?: number | string | null;
   recorded_at?: string | null;
 };
+
+type PassengerLocation = {
+  latitude: number;
+  longitude: number;
+};
+
+function haversineDistanceKm(startLat: number, startLng: number, endLat: number, endLng: number) {
+  const toRadians = (degrees: number) => (degrees * Math.PI) / 180;
+  const earthRadiusKm = 6371;
+  const dLat = toRadians(endLat - startLat);
+  const dLng = toRadians(endLng - startLng);
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRadians(startLat)) *
+      Math.cos(toRadians(endLat)) *
+      Math.sin(dLng / 2) *
+      Math.sin(dLng / 2);
+
+  return earthRadiusKm * (2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
+}
+
+function getLiveArrivalInfo(route: PassengerRouteResult, passengerLocation: PassengerLocation | null) {
+  if (!passengerLocation) {
+    return null;
+  }
+
+  const routeLatitude = Number(route.latitude);
+  const routeLongitude = Number(route.longitude);
+
+  if (!Number.isFinite(routeLatitude) || !Number.isFinite(routeLongitude)) {
+    return null;
+  }
+
+  const distanceKm = haversineDistanceKm(
+    passengerLocation.latitude,
+    passengerLocation.longitude,
+    routeLatitude,
+    routeLongitude
+  );
+
+  const speedKmh =
+    route.speed_kmh === null || route.speed_kmh === undefined
+      ? 25
+      : Number(route.speed_kmh) || 25;
+
+  const etaMinutes = Math.max(1, Math.ceil(distanceKm / Math.max(speedKmh, 8) * 60));
+
+  return {
+    distanceKm,
+    etaMinutes,
+    label: `${distanceKm < 1 ? `${(distanceKm * 1000).toFixed(0)} m away` : `${distanceKm.toFixed(1)} km away`} • ETA ${etaMinutes} min`,
+  };
+}
 
 const dashboardContent = {
   passenger: {
@@ -110,6 +163,22 @@ export default function Dashboard() {
   const { user, token, signOut, refreshUser } = useAuth();
   const { showToast } = useToast();
   const [driverRequest, setDriverRequest] = useState<DriverRequestStatus | null>(null);
+  const [passengerLocation, setPassengerLocation] = useState<PassengerLocation | null>(() => {
+    const storedLocation = sessionStorage.getItem("transit_passenger_location");
+
+    if (!storedLocation) {
+      return null;
+    }
+
+    try {
+      return JSON.parse(storedLocation) as PassengerLocation;
+    } catch {
+      sessionStorage.removeItem("transit_passenger_location");
+      return null;
+    }
+  });
+  const [locationLoading, setLocationLoading] = useState(false);
+  const [locationError, setLocationError] = useState("");
   const [requestLoading, setRequestLoading] = useState(false);
   const [routeFrom, setRouteFrom] = useState("");
   const [routeTo, setRouteTo] = useState("");
@@ -123,7 +192,7 @@ export default function Dashboard() {
 
     const intervalId = window.setInterval(() => {
       void refreshUser();
-    }, 15000);
+    }, 60000);
 
     return () => window.clearInterval(intervalId);
   }, [user, token, refreshUser]);
@@ -243,6 +312,38 @@ export default function Dashboard() {
     signOut();
     showToast("info", "You have been logged out.");
     navigate("/login", { replace: true });
+  }
+
+  function handleUsePassengerLocation() {
+    if (!navigator.geolocation) {
+      setLocationError("This browser does not support location access.");
+      return;
+    }
+
+    setLocationLoading(true);
+    setLocationError("");
+
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) => {
+        const nextLocation = {
+          latitude: coords.latitude,
+          longitude: coords.longitude,
+        };
+
+        setPassengerLocation(nextLocation);
+        sessionStorage.setItem("transit_passenger_location", JSON.stringify(nextLocation));
+        setLocationLoading(false);
+      },
+      () => {
+        setLocationLoading(false);
+        setLocationError("Please allow location access so we can estimate the bus arrival time near you.");
+      },
+      {
+        enableHighAccuracy: true,
+        timeout: 20000,
+        maximumAge: 60000,
+      }
+    );
   }
 
   return (
@@ -423,6 +524,15 @@ export default function Dashboard() {
             )}
 
             <div className="mt-6 flex flex-wrap gap-3">
+              <button
+                type="button"
+                onClick={handleUsePassengerLocation}
+                disabled={locationLoading}
+                className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-3 font-semibold text-white hover:bg-emerald-700 disabled:opacity-60"
+              >
+                <MapPin size={18} />
+                {locationLoading ? "Getting your location..." : passengerLocation ? "Update my location" : "Use my location"}
+              </button>
               <Link
                 to="/live-map"
                 className="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-3 font-semibold text-white hover:bg-slate-800"
@@ -439,13 +549,28 @@ export default function Dashboard() {
               </Link>
             </div>
 
+            {passengerLocation && (
+              <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
+                Your location is active: {passengerLocation.latitude.toFixed(4)}, {passengerLocation.longitude.toFixed(4)}
+              </div>
+            )}
+
+            {locationError && (
+              <div className="mt-4 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+                {locationError}
+              </div>
+            )}
+
             <div className="mt-6 space-y-4">
               {routeResults.length === 0 ? (
                 <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50 p-6 text-center text-sm text-slate-500">
                   No matching buses or routes found. Try a different route or time.
                 </div>
               ) : (
-                routeResults.map((route) => (
+                routeResults.map((route) => {
+                  const arrivalInfo = getLiveArrivalInfo(route, passengerLocation);
+
+                  return (
                   <article key={route.id} className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
                     <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
                       <div>
@@ -493,13 +618,25 @@ export default function Dashboard() {
                     )}
 
                     {route.trip_status === "active" && route.latitude && route.longitude && (
-                      <p className="mt-3 text-sm text-slate-600">
-                        Latest GPS: {Number(route.latitude).toFixed(4)}, {Number(route.longitude).toFixed(4)}
-                        {route.speed_kmh !== null && route.speed_kmh !== undefined ? ` · ${Number(route.speed_kmh).toFixed(1)} km/h` : ""}
-                      </p>
+                      <>
+                        <p className="mt-3 text-sm text-slate-600">
+                          Latest GPS: {Number(route.latitude).toFixed(4)}, {Number(route.longitude).toFixed(4)}
+                          {route.speed_kmh !== null && route.speed_kmh !== undefined ? ` · ${Number(route.speed_kmh).toFixed(1)} km/h` : ""}
+                        </p>
+                        {arrivalInfo ? (
+                          <p className="mt-2 rounded-xl border border-emerald-200 bg-emerald-50 p-2 text-sm font-medium text-emerald-800">
+                            {arrivalInfo.label}
+                          </p>
+                        ) : (
+                          <p className="mt-2 text-sm text-slate-500">
+                            Enable your location to estimate bus arrival time near you.
+                          </p>
+                        )}
+                      </>
                     )}
                   </article>
-                ))
+                  );
+                })
               )}
             </div>
           </section>

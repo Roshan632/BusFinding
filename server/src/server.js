@@ -38,12 +38,18 @@ app.use(cors({
 }));
 app.use(express.json({ limit: "20kb" }));
 
-app.use("/api/auth", rateLimit({
+const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  limit: 30,
+  limit: 200,
   standardHeaders: true,
   legacyHeaders: false,
-}));
+  message: {
+    message: "Too many authentication requests. Please wait a moment and try again.",
+  },
+});
+
+app.use("/api/auth/login", authLimiter);
+app.use("/api/auth/register", authLimiter);
 
 function createToken(user) {
   return jwt.sign(

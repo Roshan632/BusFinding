@@ -1,7 +1,7 @@
 import { useState } from "react";
+import { API_URL } from "../lib/api";
 import { BusFront, MapPin, Clock3, ArrowRight, Search } from "lucide-react";
 
-const API_URL = "http://localhost:5000/api";
 
 type RouteMatch = {
   id: string;

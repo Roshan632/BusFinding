@@ -1,5 +1,6 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { API_URL, SOCKET_URL } from "../lib/api";
 import { Link } from "react-router-dom";
 import {
   MapContainer,
@@ -12,8 +13,11 @@ import type { LatLngExpression } from "leaflet";
 import { io } from "socket.io-client";
 import { BusFront, RefreshCw, MapPin, Radio } from "lucide-react";
 
-const API_URL = "http://localhost:5000/api";
-const SOCKET_URL = "http://localhost:5000";
+
+type PassengerLocation = {
+  latitude: number;
+  longitude: number;
+};
 
 type LiveBus = {
   trip_id: string;
@@ -53,6 +57,57 @@ function validCoordinates(latitude: number, longitude: number) {
   );
 }
 
+function haversineDistanceKm(startLat: number, startLng: number, endLat: number, endLng: number) {
+  const toRadians = (degrees: number) => (degrees * Math.PI) / 180;
+  const earthRadiusKm = 6371;
+  const dLat = toRadians(endLat - startLat);
+  const dLng = toRadians(endLng - startLng);
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRadians(startLat)) *
+      Math.cos(toRadians(endLat)) *
+      Math.sin(dLng / 2) *
+      Math.sin(dLng / 2);
+
+  return earthRadiusKm * (2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
+}
+
+function getEtaLabel(bus: LiveBus, passengerLocation: PassengerLocation | null) {
+  if (!passengerLocation) {
+    return null;
+  }
+
+  const busLatitude = Number(bus.latitude);
+  const busLongitude = Number(bus.longitude);
+
+  if (!validCoordinates(busLatitude, busLongitude)) {
+    return null;
+  }
+
+  const distanceKm = haversineDistanceKm(
+    passengerLocation.latitude,
+    passengerLocation.longitude,
+    busLatitude,
+    busLongitude
+  );
+
+  const speedKmh =
+    bus.speed_kmh === null || bus.speed_kmh === undefined
+      ? 25
+      : Number(bus.speed_kmh) || 25;
+
+  const etaMinutes = Math.max(1, Math.ceil((distanceKm / Math.max(speedKmh, 8)) * 60));
+
+  return {
+    distanceKm,
+    etaMinutes,
+    label:
+      distanceKm < 1
+        ? `${(distanceKm * 1000).toFixed(0)} m away • ETA ${etaMinutes} min`
+        : `${distanceKm.toFixed(1)} km away • ETA ${etaMinutes} min`,
+  };
+}
+
 const busIcon = L.divIcon({
   className: "",
   html: `
@@ -72,12 +127,14 @@ type SmoothBusMarkerProps = {
   latitude: number;
   longitude: number;
   bus: LiveBus;
+  passengerLocation: PassengerLocation | null;
 };
 
 function SmoothBusMarker({
   latitude,
   longitude,
   bus,
+  passengerLocation,
 }: SmoothBusMarkerProps) {
   const [displayPosition, setDisplayPosition] = useState<[number, number]>([
     latitude,
@@ -121,6 +178,8 @@ function SmoothBusMarker({
     return () => cancelAnimationFrame(animationFrame);
   }, [latitude, longitude]);
 
+  const eta = getEtaLabel(bus, passengerLocation);
+
   return (
     <Marker
       position={displayPosition as LatLngExpression}
@@ -142,6 +201,12 @@ function SmoothBusMarker({
               : `Reported speed: ${Number(bus.speed_kmh).toFixed(1)} km/h`}
           </p>
 
+          {eta && (
+            <p className="mt-2 rounded bg-emerald-50 p-2 text-xs font-semibold text-emerald-800">
+              {eta.label}
+            </p>
+          )}
+
           <p className="mt-1 text-xs text-slate-400">
             GPS reported:{" "}
             {new Date(bus.recorded_at).toLocaleTimeString()}
@@ -158,6 +223,22 @@ export default function LiveMap() {
   const [error, setError] = useState("");
   const [lastUpdate, setLastUpdate] = useState<Date | null>(null);
   const [socketConnected, setSocketConnected] = useState(false);
+  const [passengerLocation, setPassengerLocation] = useState<PassengerLocation | null>(() => {
+    const storedLocation = sessionStorage.getItem("transit_passenger_location");
+
+    if (!storedLocation) {
+      return null;
+    }
+
+    try {
+      return JSON.parse(storedLocation) as PassengerLocation;
+    } catch {
+      sessionStorage.removeItem("transit_passenger_location");
+      return null;
+    }
+  });
+  const [locationLoading, setLocationLoading] = useState(false);
+  const [locationError, setLocationError] = useState("");
 
   // Helps identify new trips that aren't on the map yet.
   const busIdsRef = useRef(new Set<string>());
@@ -282,6 +363,51 @@ export default function LiveMap() {
     validCoordinates(Number(bus.latitude), Number(bus.longitude))
   );
 
+  const handleUsePassengerLocation = () => {
+    if (!navigator.geolocation) {
+      setLocationError("This browser does not support geolocation.");
+      return;
+    }
+
+    setLocationLoading(true);
+    setLocationError("");
+
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) => {
+        const nextLocation = {
+          latitude: coords.latitude,
+          longitude: coords.longitude,
+        };
+
+        sessionStorage.setItem("transit_passenger_location", JSON.stringify(nextLocation));
+        setPassengerLocation(nextLocation);
+        setLocationLoading(false);
+      },
+      () => {
+        setLocationLoading(false);
+        setLocationError("Please allow location access so we can calculate bus arrival time near you.");
+      },
+      {
+        enableHighAccuracy: true,
+        timeout: 20000,
+        maximumAge: 60000,
+      }
+    );
+  };
+
+  const passengerIcon = L.divIcon({
+    className: "",
+    html: `
+      <div style="
+        width:20px;height:20px;border-radius:50%;
+        background:#10b981;border:3px solid white;
+        box-shadow:0 3px 12px rgba(16,185,129,.55);
+      "></div>
+    `,
+    iconSize: [20, 20],
+    iconAnchor: [10, 10],
+  });
+
   return (
     <main className="min-h-screen bg-slate-50">
       <header className="border-b border-slate-200 bg-white">
@@ -344,6 +470,16 @@ export default function LiveMap() {
             </p>
           </div>
 
+          <button
+            type="button"
+            onClick={handleUsePassengerLocation}
+            disabled={locationLoading}
+            className="inline-flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-700 hover:bg-emerald-100 disabled:opacity-60"
+          >
+            <MapPin size={16} />
+            {locationLoading ? "Finding your location..." : passengerLocation ? "Update my location" : "Use my location"}
+          </button>
+
           <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm">
             <span
               className={`h-2.5 w-2.5 rounded-full ${
@@ -362,6 +498,12 @@ export default function LiveMap() {
           )}
         </div>
 
+        {locationError && (
+          <p className="mb-4 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+            {locationError}
+          </p>
+        )}
+
         {error && (
           <p
             role="alert"
@@ -374,8 +516,12 @@ export default function LiveMap() {
         <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
           <div className="h-[420px] sm:h-[560px]">
             <MapContainer
-              center={[27.7172, 85.324]}
-              zoom={8}
+              center={
+                passengerLocation
+                  ? [passengerLocation.latitude, passengerLocation.longitude]
+                  : [27.7172, 85.324]
+              }
+              zoom={passengerLocation ? 12 : 8}
               scrollWheelZoom
               className="h-full w-full"
             >
@@ -384,12 +530,29 @@ export default function LiveMap() {
                 url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
               />
 
+              {passengerLocation && (
+                <Marker
+                  position={[passengerLocation.latitude, passengerLocation.longitude]}
+                  icon={passengerIcon}
+                >
+                  <Popup>
+                    <div className="min-w-44 text-sm">
+                      <p className="font-bold text-emerald-700">Your location</p>
+                      <p className="mt-1 text-slate-600">
+                        {passengerLocation.latitude.toFixed(4)}, {passengerLocation.longitude.toFixed(4)}
+                      </p>
+                    </div>
+                  </Popup>
+                </Marker>
+              )}
+
               {validBuses.map((bus) => (
                 <SmoothBusMarker
                   key={bus.trip_id}
                   bus={bus}
                   latitude={Number(bus.latitude)}
                   longitude={Number(bus.longitude)}
+                  passengerLocation={passengerLocation}
                 />
               ))}
             </MapContainer>

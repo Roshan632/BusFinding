@@ -1,11 +1,11 @@
 import { useState } from "react";
+import { API_URL } from "../lib/api";
 import { Link, useNavigate, useLocation } from "react-router-dom";
 import { ShieldCheck, Upload, CheckCircle2, AlertCircle } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { uploadDocument } from "../lib/supabase";
 import { useToast } from "../components/ToastProvider";
 
-const API_URL = "http://localhost:5000/api";
 
 export default function VerificationPage() {
   const navigate = useNavigate();

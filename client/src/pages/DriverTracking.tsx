@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { API_URL } from "../lib/api";
 import { Link, useNavigate } from "react-router-dom";
 import {
   BusFront,
@@ -13,7 +14,6 @@ import {
 import { useAuth } from "../context/AuthContext";
 import { useToast } from "../components/ToastProvider";
 
-const API_URL = "http://localhost:5000/api";
 
 type DriverRequestStatus = {
   id: string;
