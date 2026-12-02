@@ -13,6 +13,9 @@ type UserRow = {
   role: "passenger" | "driver" | "admin";
   status: "active" | "suspended";
   phone?: string | null;
+  bus_plate_number?: string | null;
+  profile_photo_url?: string | null;
+  driver_license_url?: string | null;
   created_at?: string;
 };
 
@@ -26,6 +29,10 @@ type DriverRequestRow = {
   name: string;
   email: string;
   user_status?: string;
+  phone?: string | null;
+  bus_plate_number?: string | null;
+  profile_photo_url?: string | null;
+  driver_license_url?: string | null;
 };
 
 export default function AdminDashboard() {
@@ -348,10 +355,14 @@ export default function AdminDashboard() {
                 </div>
               </div>
             ) : (
-              <div className="grid gap-3 sm:grid-cols-3">
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                 <div className="rounded-2xl bg-slate-50 p-3">
                   <p className="text-xs uppercase tracking-[0.12em] text-slate-500">Email</p>
                   <p className="mt-1 font-medium text-slate-900">{selectedUser.email}</p>
+                </div>
+                <div className="rounded-2xl bg-slate-50 p-3">
+                  <p className="text-xs uppercase tracking-[0.12em] text-slate-500">Phone</p>
+                  <p className="mt-1 font-medium text-slate-900">{selectedUser.phone || "Not provided"}</p>
                 </div>
                 <div className="rounded-2xl bg-slate-50 p-3">
                   <p className="text-xs uppercase tracking-[0.12em] text-slate-500">Role</p>
@@ -361,6 +372,34 @@ export default function AdminDashboard() {
                   <p className="text-xs uppercase tracking-[0.12em] text-slate-500">Status</p>
                   <p className="mt-1 font-medium capitalize text-slate-900">{selectedUser.status}</p>
                 </div>
+                {selectedUser.role === "driver" && (
+                  <div className="rounded-2xl bg-slate-50 p-3">
+                    <p className="text-xs uppercase tracking-[0.12em] text-slate-500">Bus plate number</p>
+                    <p className="mt-1 font-medium text-slate-900">{selectedUser.bus_plate_number || "Not provided"}</p>
+                  </div>
+                )}
+                {selectedUser.created_at && (
+                  <div className="rounded-2xl bg-slate-50 p-3">
+                    <p className="text-xs uppercase tracking-[0.12em] text-slate-500">Account created</p>
+                    <p className="mt-1 font-medium text-slate-900">
+                      {new Date(selectedUser.created_at).toLocaleString()}
+                    </p>
+                  </div>
+                )}
+              </div>
+            )}
+            {editingUserId !== selectedUser.id && selectedUser.role === "driver" && (
+              <div className="mt-5 grid gap-4 sm:grid-cols-2">
+                <VerificationImage
+                  label="Profile photo"
+                  url={selectedUser.profile_photo_url}
+                  alt={`${selectedUser.name}'s profile`}
+                />
+                <VerificationImage
+                  label="Driving license"
+                  url={selectedUser.driver_license_url}
+                  alt={`${selectedUser.name}'s driving license`}
+                />
               </div>
             )}
           </section>
@@ -414,6 +453,28 @@ export default function AdminDashboard() {
                   <p className="mt-3 text-xs uppercase tracking-[0.12em] text-slate-500">
                     Requested {new Date(request.requested_at).toLocaleString()}
                   </p>
+                  <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                    <div className="rounded-xl bg-white p-3">
+                      <p className="text-xs uppercase tracking-[0.12em] text-slate-500">Phone</p>
+                      <p className="mt-1 font-medium text-slate-900">{request.phone || "Not provided"}</p>
+                    </div>
+                    <div className="rounded-xl bg-white p-3">
+                      <p className="text-xs uppercase tracking-[0.12em] text-slate-500">Bus plate number</p>
+                      <p className="mt-1 font-medium text-slate-900">{request.bus_plate_number || "Not provided"}</p>
+                    </div>
+                  </div>
+                  <div className="mt-4 grid gap-4 sm:grid-cols-2">
+                    <VerificationImage
+                      label="Profile photo"
+                      url={request.profile_photo_url}
+                      alt={`${request.name}'s profile`}
+                    />
+                    <VerificationImage
+                      label="Driving license"
+                      url={request.driver_license_url}
+                      alt={`${request.name}'s driving license`}
+                    />
+                  </div>
                 </div>
               ))}
             </div>
@@ -502,5 +563,37 @@ export default function AdminDashboard() {
         </section>
       </div>
     </main>
+  );
+}
+
+function VerificationImage({
+  label,
+  url,
+  alt,
+}: {
+  label: string;
+  url?: string | null;
+  alt: string;
+}) {
+  return (
+    <div>
+      <p className="mb-2 text-sm font-semibold text-slate-700">{label}</p>
+      {url ? (
+        <a href={url} target="_blank" rel="noopener noreferrer" className="inline-block">
+          <img
+            src={url}
+            alt={alt}
+            loading="lazy"
+            referrerPolicy="no-referrer"
+            className="h-48 w-full rounded-xl border border-slate-200 bg-white object-contain sm:max-w-sm"
+          />
+          <span className="mt-1 block text-xs text-emerald-700">Open full-size image</span>
+        </a>
+      ) : (
+        <p className="rounded-xl border border-dashed border-slate-300 p-4 text-sm text-slate-500">
+          No image uploaded.
+        </p>
+      )}
+    </div>
   );
 }

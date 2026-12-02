@@ -2,6 +2,8 @@ import { createClient } from "@supabase/supabase-js";
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL as string | undefined;
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
+const maxDocumentSizeBytes = 5 * 1024 * 1024;
+const allowedDocumentTypes = new Set(["image/jpeg", "image/png", "image/webp"]);
 
 export const supabase =
   supabaseUrl && supabaseAnonKey
@@ -15,8 +17,18 @@ export async function uploadDocument(file: File, folder: string) {
     );
   }
 
-  const safeName = file.name.replace(/\s+/g, "-").replace(/[\\/]+/g, "-");
-  const path = `${folder}/${Date.now()}-${safeName}`;
+  if (!allowedDocumentTypes.has(file.type)) {
+    throw new Error("Upload a JPG, PNG, or WebP image.");
+  }
+
+  if (file.size > maxDocumentSizeBytes) {
+    throw new Error("Each verification image must be 5 MB or smaller.");
+  }
+
+  const safeName = file.name
+    .replace(/\s+/g, "-")
+    .replace(/[^a-zA-Z0-9._-]/g, "-");
+  const path = `${folder}/${Date.now()}-${crypto.randomUUID()}-${safeName || "image"}`;
 
   const { data, error } = await supabase.storage
     .from("documents")
@@ -29,5 +41,5 @@ export async function uploadDocument(file: File, folder: string) {
     throw new Error(error?.message || "Could not upload the document.");
   }
 
-  return `${supabaseUrl}/storage/v1/object/public/documents/${data.path}`;
+  return supabase.storage.from("documents").getPublicUrl(data.path).data.publicUrl;
 }

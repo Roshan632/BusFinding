@@ -28,6 +28,7 @@ export default function VerificationPage() {
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [warning, setWarning] = useState("");
 
   if (!user) {
     return (
@@ -46,6 +47,7 @@ export default function VerificationPage() {
     event.preventDefault();
     setError("");
     setMessage("");
+    setWarning("");
 
     if (!token) {
       const message = "Your session has expired, please sign in again.";
@@ -95,6 +97,10 @@ export default function VerificationPage() {
       }
 
       signIn(data.user, token);
+      if (typeof data.warning === "string") {
+        setWarning(data.warning);
+        showToast("info", data.warning);
+      }
 
       if (isDriver) {
         const driverRequestResponse = await fetch(`${API_URL}/driver-requests`, {
@@ -214,6 +220,12 @@ export default function VerificationPage() {
             </div>
           )}
 
+          {warning && (
+            <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
+              {warning}
+            </div>
+          )}
+
           <div className="flex flex-wrap items-center gap-3">
             <button
               type="submit"
@@ -250,12 +262,13 @@ function FileInput({ label, file, onChange }: FileInputProps) {
         </div>
         <input
           type="file"
-          accept="image/*"
+          accept="image/jpeg,image/png,image/webp"
           className="hidden"
           onChange={(event) => onChange(event.target.files?.[0] || null)}
           required={true}
         />
       </div>
+      <span className="mt-2 block text-xs text-slate-500">JPG, PNG, or WebP · maximum 5 MB</span>
     </label>
   );
 }
