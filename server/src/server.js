@@ -725,6 +725,26 @@ async function removePreviousVerificationImages(imageUrls) {
   }
 }
 
+app.get("/api/profile/verification", authenticate, async (req, res) => {
+ try {
+   const result = await query(
+     `SELECT phone, bus_plate_number
+      FROM users
+      WHERE id = $1`,
+     [req.user.id]
+   );
+
+   if (!result.rows[0]) {
+     return res.status(404).json({ message: "User account not found." });
+   }
+
+   return res.json({ verification: result.rows[0] });
+ } catch (error) {
+   console.error("Verification details lookup failed:", error.message);
+   return res.status(500).json({ message: "Could not load verification details." });
+ }
+});
+
 app.put("/api/profile/verification", authenticate, async (req, res) => {
   try {
     const {

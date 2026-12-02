@@ -13,8 +13,9 @@ Keep the PostgreSQL connection string private. In Render, use the Supabase conne
 1. Push this repository to GitHub.
 2. In Render, create a **Blueprint** from the repository. Render will read `render.yaml` and create the `nepal-transit-api` web service.
 3. Set `DATABASE_URL` in the service's environment to the PostgreSQL connection string.
-4. After the first deploy, check `https://<render-service>.onrender.com/api/health`. It should return a healthy response with the database connected.
-5. Optionally add `ADMIN_NAME`, `ADMIN_EMAIL`, and a strong `ADMIN_PASSWORD` to the Render environment to create the initial admin account.
+4. Set `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` in Render. The service-role key is used only by the API to remove replaced verification images; never put it in Vercel or client code.
+5. After the first deploy, check `https://<render-service>.onrender.com/api/health`. It should return a healthy response with the database connected.
+6. Optionally add `ADMIN_NAME`, `ADMIN_EMAIL`, and a strong `ADMIN_PASSWORD` to the Render environment to create the initial admin account.
 
 Render generates `JWT_SECRET` from the blueprint. Do not replace it with a committed or publicly shared value.
 
@@ -32,3 +33,5 @@ Render generates `JWT_SECRET` from the blueprint. Do not replace it with a commi
 The Vercel rewrite supports direct navigation to client-side routes. The API base URL includes `/api`; the live map's Socket.IO connection uses the same Render host automatically.
 
 Never put `DATABASE_URL`, `JWT_SECRET`, or the Supabase service-role key in Vercel or in client code. Only the Supabase anon key belongs in the Vite client environment.
+
+Verification uploads are restricted in the client to JPG, PNG, or WebP images up to 5 MB each. Set the Supabase `documents` bucket's allowed MIME types and maximum file size to the same values; storage-side limits also apply to uploads that bypass the client.

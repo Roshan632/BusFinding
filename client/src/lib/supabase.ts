@@ -28,7 +28,8 @@ export async function uploadDocument(file: File, folder: string) {
   const safeName = file.name
     .replace(/\s+/g, "-")
     .replace(/[^a-zA-Z0-9._-]/g, "-");
-  const path = `${folder}/${Date.now()}-${crypto.randomUUID()}-${safeName || "image"}`;
+  const uniqueSuffix = Math.random().toString(36).slice(2, 12);
+  const path = `${folder}/${Date.now()}-${uniqueSuffix}-${safeName || "image"}`;
 
   const { data, error } = await supabase.storage
     .from("documents")

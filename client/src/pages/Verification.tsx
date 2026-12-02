@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { API_URL } from "../lib/api";
 import { Link, useNavigate, useLocation } from "react-router-dom";
 import { ShieldCheck, Upload, CheckCircle2, AlertCircle } from "lucide-react";
@@ -29,6 +29,40 @@ export default function VerificationPage() {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [warning, setWarning] = useState("");
+
+  useEffect(() => {
+    if (!token) return;
+
+    let cancelled = false;
+
+    async function loadSavedVerification() {
+      try {
+        const response = await fetch(`${API_URL}/profile/verification`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        const data = await response.json();
+
+        if (!response.ok) {
+          throw new Error(data.message || "Unable to load saved verification details.");
+        }
+
+        if (!cancelled) {
+          setPhone(data.verification.phone || "");
+          setBusPlateNumber(data.verification.bus_plate_number || "");
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setError(err instanceof Error ? err.message : "Unable to load saved verification details.");
+        }
+      }
+    }
+
+    void loadSavedVerification();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [token]);
 
   if (!user) {
     return (
@@ -102,7 +136,7 @@ export default function VerificationPage() {
         showToast("info", data.warning);
       }
 
-      if (isDriver) {
+      if (isDriver && user.role !== "driver") {
         const driverRequestResponse = await fetch(`${API_URL}/driver-requests`, {
           method: "POST",
           headers: {
@@ -122,13 +156,17 @@ export default function VerificationPage() {
         const successMessage = "Verification details uploaded successfully. Your driver request is pending admin approval.";
         setMessage(successMessage);
         showToast("success", successMessage);
+      } else if (isDriver) {
+        const successMessage = "Your driver verification details were updated successfully.";
+        setMessage(successMessage);
+        showToast("success", successMessage);
       } else {
         const successMessage = "Verification details uploaded successfully.";
         setMessage(successMessage);
         showToast("success", successMessage);
       }
 
-      setTimeout(() => navigate("/dashboard"), 1500);
+      setTimeout(() => navigate(user.role === "driver" ? "/driver" : "/dashboard"), 1500);
     } catch (err) {
       const message = err instanceof Error ? err.message : "Something went wrong.";
       setError(message);
