@@ -34,7 +34,7 @@ departure_time?: string | null;
 arrival_time?: string | null;
 };
 
-type Trip = { id: string; status: string };
+type Trip = { id: string; status: string; started_at?: string }; //now added
 
 export default function DriverTracking() {
   const navigate = useNavigate();
@@ -75,16 +75,30 @@ export default function DriverTracking() {
 
     async function loadAssignment() {
       try {
-        const response = await fetch(`${API_URL}/driver/assignment`, {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        const data = await response.json();
+        const [assignmentResponse, tripResponse] = await Promise.all([
+          fetch(`${API_URL}/driver/assignment`, {
+            headers: { Authorization: `Bearer ${token}` },
+          }),
+          fetch(`${API_URL}/driver/trips/active`, {
+            headers: { Authorization: `Bearer ${token}` },
+          }),
+        ]);
+        const [assignmentData, tripData] = await Promise.all([
+          assignmentResponse.json(),
+          tripResponse.json(),
+        ]);
 
-        if (!response.ok) {
-          throw new Error(data.message || "Unable to load bus assignment.");
+        if (!assignmentResponse.ok) {
+          throw new Error(assignmentData.message || "Unable to load bus assignment.");
+        }
+        if (!tripResponse.ok) {
+          throw new Error(tripData.message || "Unable to load your active trip.");
         }
 
-        if (!cancelled) setAssignment(data.assignment);
+        if (!cancelled) {
+          setAssignment(assignmentData.assignment);
+          setTrip(tripData.trip);
+        }
       } catch (err) {
         if (!cancelled) {
           setError(err instanceof Error ? err.message : "Request failed.");
@@ -217,7 +231,22 @@ export default function DriverTracking() {
       });
       const data = await response.json();
 
-      if (!response.ok) throw new Error(data.message || "Unable to start trip.");
+      if (!response.ok) {
+        if (response.status === 409) {
+          const activeResponse = await fetch(`${API_URL}/driver/trips/active`, {
+            headers: { Authorization: `Bearer ${token}` },
+          });
+          const activeData = await activeResponse.json();
+
+          if (activeResponse.ok && activeData.trip) {
+            setTrip(activeData.trip);
+            setMessage("An active trip was found. You can finish it below.");
+            return;
+          }
+        }
+
+        throw new Error(data.message || "Unable to start trip.");
+      }
 
       setTrip(data.trip);
       setMessage(data.message);
