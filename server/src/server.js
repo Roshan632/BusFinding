@@ -6,6 +6,7 @@ import helmet from "helmet";
 import rateLimit from "express-rate-limit";
 import bcrypt from "bcrypt";
 import jwt from "jsonwebtoken";
+import { createClient } from "@supabase/supabase-js";
 import { Server } from "socket.io";
 import { createServer } from "node:http";
 import { pool, query, ensureDatabaseSchema, ensureDefaultAdmin } from "./db.js";
@@ -680,6 +681,50 @@ app.patch("/api/auth/role", authenticate, async (req, res) => {
   }
 });
 
+async function removePreviousVerificationImages(imageUrls) {
+  const supabaseUrl = process.env.SUPABASE_URL?.trim();
+  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+
+  if (!supabaseUrl || !serviceRoleKey) {
+    throw new Error("SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are required for image cleanup.");
+  }
+
+  const projectOrigin = new URL(supabaseUrl).origin;
+  const bucketPath = "/storage/v1/object/public/documents/";
+  const allowedFolders = new Set(["profile-photos", "driver-licenses", "nid-front", "nid-back"]);
+  const paths = [...new Set(imageUrls)].map((imageUrl) => {
+    const url = new URL(imageUrl);
+    if (url.origin !== projectOrigin || !url.pathname.startsWith(bucketPath)) {
+      throw new Error("A replaced image is not in the configured Supabase documents bucket.");
+    }
+
+    const objectPath = decodeURIComponent(url.pathname.slice(bucketPath.length));
+    const pathParts = objectPath.split("/");
+
+    if (
+      pathParts.length < 2 ||
+      !allowedFolders.has(pathParts[0]) ||
+      pathParts.some((part) => !part || part === "." || part === "..")
+    ) {
+      throw new Error("A replaced image has an invalid storage path.");
+    }
+
+    return objectPath;
+  });
+
+  const storageAdmin = createClient(supabaseUrl, serviceRoleKey, {
+    auth: {
+      autoRefreshToken: false,
+      persistSession: false,
+    },
+  });
+  const { error } = await storageAdmin.storage.from("documents").remove(paths);
+
+  if (error) {
+    throw new Error(error.message);
+  }
+}
+
 app.put("/api/profile/verification", authenticate, async (req, res) => {
   try {
     const {
@@ -720,6 +765,18 @@ app.put("/api/profile/verification", authenticate, async (req, res) => {
       }
     }
 
+    const previousResult = await query(
+      `SELECT profile_photo_url, driver_license_url, nid_front_url, nid_back_url
+       FROM users
+       WHERE id = $1`,
+      [req.user.id]
+    );
+    const previousUser = previousResult.rows[0];
+
+    if (!previousUser) {
+      return res.status(404).json({ message: "User account not found." });
+    }
+
     const result = await query(
       `UPDATE users
        SET
@@ -743,9 +800,30 @@ app.put("/api/profile/verification", authenticate, async (req, res) => {
       ]
     );
 
+    const replacedImageUrls = [
+      [previousUser.profile_photo_url, sanitizedProfilePhotoUrl],
+      [previousUser.driver_license_url, sanitizedDriverLicenseUrl],
+      [previousUser.nid_front_url, sanitizedNidFrontUrl],
+      [previousUser.nid_back_url, sanitizedNidBackUrl],
+    ]
+      .filter(([previousUrl, nextUrl]) => previousUrl && nextUrl && previousUrl !== nextUrl)
+      .map(([previousUrl]) => previousUrl);
+
+    let warning;
+    if (replacedImageUrls.length > 0) {
+      try {
+        await removePreviousVerificationImages(replacedImageUrls);
+      } catch (cleanupError) {
+        console.error("Verification image cleanup failed:", cleanupError.message);
+        warning =
+          "Your new verification details were saved, but previous images could not be deleted. Configure SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY on the API, then remove any orphaned images from Supabase Storage.";
+      }
+    }
+
     return res.json({
       message: "Verification details saved successfully.",
       user: result.rows[0],
+      ...(warning ? { warning } : {}),
     });
   } catch (error) {
     console.error("Verification update failed:", error.message);
@@ -759,7 +837,17 @@ app.get("/api/admin/users",
   async (_req, res) => {
     try {
       const result = await query(
-        `SELECT id, name, email, role, status, phone, created_at
+        `SELECT
+           id,
+           name,
+           email,
+           role,
+           status,
+           phone,
+           bus_plate_number,
+           profile_photo_url,
+           driver_license_url,
+           created_at
          FROM users
          ORDER BY created_at DESC`
       );
@@ -1124,7 +1212,11 @@ app.get(
            u.id AS user_id,
            u.name,
            u.email,
-           u.status AS user_status
+           u.status AS user_status,
+           u.phone,
+           u.bus_plate_number,
+           u.profile_photo_url,
+           u.driver_license_url
          FROM public.driver_requests dr
          JOIN public.users u ON u.id = dr.user_id
          WHERE ($1 = 'all' OR dr.status = $1)

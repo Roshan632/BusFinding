@@ -1,4 +1,3 @@
-
 {
   "name": "nepal-transit-server",
   "version": "1.0.0",
@@ -10,6 +9,7 @@
     "seed:admin": "node src/seedAdmin.js"
   },
   "dependencies": {
+    "@supabase/supabase-js": "^2.120.0",
     "bcrypt": "^6.0.0",
     "cors": "^2.8.6",
     "dotenv": "^18.0.9",
