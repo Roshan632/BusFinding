@@ -1474,8 +1474,32 @@ app.get(
     }
   }
 );
-
+// now added
 // Driver: start a trip for their assigned bus
+app.get(
+  "/api/driver/trips/active",
+  authenticate,
+  allowRoles("driver"),
+  async (req, res) => {
+    try {
+      const result = await query(
+        `SELECT id, bus_id, driver_id, route_id, status, started_at
+         FROM public.trips
+         WHERE driver_id = $1
+           AND status = 'active'
+         ORDER BY started_at DESC
+         LIMIT 1`,
+        [req.user.id]
+      );
+
+      return res.json({ trip: result.rows[0] ?? null });
+    } catch (error) {
+      console.error("Active driver trip lookup failed:", error.message);
+      return res.status(500).json({ message: "Unable to load your active trip." });
+    }
+  }
+);
+
 app.post(
   "/api/driver/trips/start",
   authenticate,
